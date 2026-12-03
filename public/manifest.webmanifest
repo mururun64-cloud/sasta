@@ -1,6 +1,6 @@
 {
-  "name": "SASTA Devotee Community Portal",
-  "short_name": "SASTA Portal",
+  "name": "SASTA — SABARIMALAI AYYAPPAN SEVAI THONDARGAL AMAIPPU MALAYSIA",
+  "short_name": "SASTA",
   "description": "Poojai, events, devotee RSVP, announcements, Guru Swamy directory and membership services.",
   "start_url": "/",
   "scope": "/",
@@ -9,9 +9,9 @@
   "theme_color": "#0b2b55",
   "icons": [
     {
-      "src": "/sasta-logo.jpeg",
+      "src": "/sasta-logo.png",
       "sizes": "any",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
