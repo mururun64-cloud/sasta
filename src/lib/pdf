@@ -1,0 +1,77 @@
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+
+const TEMPLATE_URL = "/sasta-membership-template.pdf";
+const LOGO_URL = "/sasta-logo.jpeg";
+
+async function readBytes(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Unable to load ${url}`);
+  return new Uint8Array(await response.arrayBuffer());
+}
+function clean(value) {
+  return String(value ?? "").trim();
+}
+function write(pdfPage, font, value, x, y, size=8, maxWidth=285) {
+  const text = clean(value);
+  if (!text) return;
+  const safe = text.length > 95 ? `${text.slice(0,92)}…` : text;
+  pdfPage.drawText(safe, {
+    x, y, size, font, color: rgb(0.08,0.16,0.29),
+    maxWidth, lineHeight: size+1
+  });
+}
+export async function makeMembershipPdf(a) {
+  const [templateBytes, logoBytes] = await Promise.all([readBytes(TEMPLATE_URL), readBytes(LOGO_URL)]);
+  const pdf = await PDFDocument.load(templateBytes);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const logo = await pdf.embedJpg(logoBytes);
+  const [page1,page2] = pdf.getPages();
+  const {width,height}=page1.getSize(); // A4 points: 595.28 × 841.89
+
+  // Replace the small legacy emblem on page 1 with the newly supplied official SASTA emblem.
+  page1.drawRectangle({x:39,y:744,width:73,height:87,color:rgb(1,1,1)});
+  page1.drawImage(logo,{x:43,y:750,width:65,height:65});
+
+  // Fill the existing lines on the exact supplied page-one membership form.
+  const x=284;
+  const positions={
+    full_name:[x,684], ic_passport:[x,649], place_of_birth:[x,617],
+    residential_address:[x,584], residential_address_2:[x,572],
+    mobile_no:[x,540], email:[x,507], profession:[x,474],
+    office_address:[x,441], office_address_2:[x,429], office_phone:[x,397],
+    position:[x,364], origin_gurusamy:[x,331], current_gurusamy:[x,298],
+    society_name:[x,265]
+  };
+  Object.entries(positions).forEach(([key,[px,py]])=>{
+    if(key.endsWith("_2")) return;
+    write(page1,font,a[key],px,py,7.2,292);
+  });
+  // Longer address values get a second line on the original two-line field.
+  write(page1,font,a.residential_address_2,x,572,7.0,292);
+  write(page1,font,a.office_address_2,x,429,7.0,292);
+  // Applicant signature and date lines.
+  write(page1,font,a.signature_name,62,203,7.2,190);
+  write(page1,font,a.signature_date,390,203,7.2,125);
+  // Office-use fields are deliberately left for SASTA administrators.
+  write(page1,bold,a.membership_no,105,151,7.0,105);
+  if(a.reviewed_at) write(page1,font,new Date(a.reviewed_at).toLocaleDateString(),405,151,7.0,90);
+
+  // Add the new emblem to page two without changing its original layout or printed Tamil wording.
+  page2.drawImage(logo,{x:18,y:760,width:48,height:48});
+  // Pilgrimage history fields on the exact supplied second page.
+  write(page2,font,a.reason_changing_gurusamy,48,588,8,490);
+  write(page2,font,a.yatra_years,48,464,8,490);
+  write(page2,font,a.periya_pathai_yatras,48,365,8,490);
+  write(page2,font,a.pamba_yatras,48,265,8,490);
+  write(page2,font,a.makara_jyothi_darshans,48,166,8,490);
+
+  const bytes=await pdf.save();
+  const blob=new Blob([bytes],{type:"application/pdf"});
+  const url=URL.createObjectURL(blob);
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=`SASTA-${a.application_no||"Membership"}.pdf`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
