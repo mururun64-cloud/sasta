@@ -1,77 +1,352 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { jsPDF } from "jspdf";
 
 const TEMPLATE_URL = "/sasta-membership-template.pdf";
 const LOGO_URL = "/sasta-logo.jpeg";
+const LETTERHEAD_URL = "/sasta-letterhead.png";
+const NAVY = [12, 43, 86];
+const GOLD = [190, 139, 37];
 
 async function readBytes(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Unable to load ${url}`);
   return new Uint8Array(await response.arrayBuffer());
 }
+
+async function imageDataUrl(url) {
+  const bytes = await readBytes(url);
+  const mime = url.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
 function clean(value) {
   return String(value ?? "").trim();
 }
-function write(pdfPage, font, value, x, y, size=8, maxWidth=285) {
-  const text = clean(value);
-  if (!text) return;
-  const safe = text.length > 95 ? `${text.slice(0,92)}…` : text;
-  pdfPage.drawText(safe, {
-    x, y, size, font, color: rgb(0.08,0.16,0.29),
-    maxWidth, lineHeight: size+1
-  });
+
+function wrapPdfText(value, font, size, maxWidth, maxLines = 2) {
+  const words = clean(value).replace(/\s+/g, " ").split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word;
+    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+      line = candidate;
+    } else {
+      if (line) lines.push(line);
+      line = word;
+    }
+    if (lines.length >= maxLines) break;
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  const allText = words.join(" ");
+  if (lines.join(" ").length < allText.length && lines.length) {
+    let last = lines.length - 1;
+    let shortened = lines[last];
+    while (shortened.length && font.widthOfTextAtSize(`${shortened}...`, size) > maxWidth) shortened = shortened.slice(0, -1);
+    lines[last] = `${shortened}...`;
+  }
+  return lines;
 }
-export async function makeMembershipPdf(a) {
-  const [templateBytes, logoBytes] = await Promise.all([readBytes(TEMPLATE_URL), readBytes(LOGO_URL)]);
+
+function drawWrapped(page, font, value, x, y, size = 7.2, maxWidth = 292, maxLines = 2, lineGap = size + 1) {
+  const lines = wrapPdfText(value, font, size, maxWidth, maxLines);
+  lines.forEach((line, index) => page.drawText(line, {
+    x, y: y - index * lineGap, size, font,
+    color: rgb(0.08, 0.16, 0.29)
+  }));
+}
+
+export async function createMembershipPdfBlob(application) {
+  const [templateBytes, logoBytes, letterheadBytes] = await Promise.all([
+    readBytes(TEMPLATE_URL), readBytes(LOGO_URL), readBytes(LETTERHEAD_URL)
+  ]);
   const pdf = await PDFDocument.load(templateBytes);
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const logo = await pdf.embedJpg(logoBytes);
-  const [page1,page2] = pdf.getPages();
-  const {width,height}=page1.getSize(); // A4 points: 595.28 × 841.89
+  const letterhead = await pdf.embedPng(letterheadBytes);
+  const [page1, page2] = pdf.getPages();
 
-  // Replace the small legacy emblem on page 1 with the newly supplied official SASTA emblem.
-  page1.drawRectangle({x:39,y:744,width:73,height:87,color:rgb(1,1,1)});
-  page1.drawImage(logo,{x:43,y:750,width:65,height:65});
+  // Use the supplied current SASTA letterhead and the system's official emblem on both pages.
+  page1.drawRectangle({ x: 0, y: 738, width: 595.28, height: 104, color: rgb(1, 1, 1) });
+  page1.drawImage(logo, { x: 38, y: 756, width: 70, height: 70 });
+  page1.drawImage(letterhead, { x: 114, y: 745, width: 470, height: 95 });
+  page2.drawRectangle({ x: 0, y: 730, width: 595.28, height: 112, color: rgb(1, 1, 1) });
+  page2.drawImage(logo, { x: 38, y: 756, width: 70, height: 70 });
+  page2.drawImage(letterhead, { x: 114, y: 745, width: 470, height: 95 });
 
-  // Fill the existing lines on the exact supplied page-one membership form.
-  const x=284;
-  const positions={
-    full_name:[x,684], ic_passport:[x,649], place_of_birth:[x,617],
-    residential_address:[x,584], residential_address_2:[x,572],
-    mobile_no:[x,540], email:[x,507], profession:[x,474],
-    office_address:[x,441], office_address_2:[x,429], office_phone:[x,397],
-    position:[x,364], origin_gurusamy:[x,331], current_gurusamy:[x,298],
-    society_name:[x,265]
+  const x = 284;
+  const positions = {
+    full_name: [x, 684], ic_passport: [x, 649], place_of_birth: [x, 617],
+    residential_address: [x, 584], mobile_no: [x, 540], email: [x, 507],
+    profession: [x, 474], office_address: [x, 441], office_phone: [x, 397],
+    position: [x, 364], origin_gurusamy: [x, 331], current_gurusamy: [x, 298],
+    society_name: [x, 265]
   };
-  Object.entries(positions).forEach(([key,[px,py]])=>{
-    if(key.endsWith("_2")) return;
-    write(page1,font,a[key],px,py,7.2,292);
-  });
-  // Longer address values get a second line on the original two-line field.
-  write(page1,font,a.residential_address_2,x,572,7.0,292);
-  write(page1,font,a.office_address_2,x,429,7.0,292);
-  // Applicant signature and date lines.
-  write(page1,font,a.signature_name,62,203,7.2,190);
-  write(page1,font,a.signature_date,390,203,7.2,125);
-  // Office-use fields are deliberately left for SASTA administrators.
-  write(page1,bold,a.membership_no,105,151,7.0,105);
-  if(a.reviewed_at) write(page1,font,new Date(a.reviewed_at).toLocaleDateString(),405,151,7.0,90);
+  for (const [key, [px, py]] of Object.entries(positions)) {
+    const isAddress = key === "residential_address" || key === "office_address";
+    drawWrapped(page1, regular, application[key], px, py, 7.1, 292, isAddress ? 2 : 1, 9);
+  }
 
-  // Add the new emblem to page two without changing its original layout or printed Tamil wording.
-  page2.drawImage(logo,{x:18,y:760,width:48,height:48});
-  // Pilgrimage history fields on the exact supplied second page.
-  write(page2,font,a.reason_changing_gurusamy,48,588,8,490);
-  write(page2,font,a.yatra_years,48,464,8,490);
-  write(page2,font,a.periya_pathai_yatras,48,365,8,490);
-  write(page2,font,a.pamba_yatras,48,265,8,490);
-  write(page2,font,a.makara_jyothi_darshans,48,166,8,490);
+  drawWrapped(page1, regular, application.signature_name, 62, 203, 7.2, 330, 1);
+  drawWrapped(page1, regular, application.signature_date, 390, 203, 7.2, 125, 1);
+  drawWrapped(page1, bold, application.membership_no, 105, 151, 7.0, 105, 1);
+  if (application.reviewed_at) {
+    drawWrapped(page1, regular, new Date(application.reviewed_at).toLocaleDateString("en-MY"), 405, 151, 7.0, 90, 1);
+  }
+  if (application.reviewed_by_name) {
+    drawWrapped(page1, regular, application.reviewed_by_name, 105, 135, 6.5, 150, 1);
+  }
 
-  const bytes=await pdf.save();
-  const blob=new Blob([bytes],{type:"application/pdf"});
-  const url=URL.createObjectURL(blob);
-  const link=document.createElement("a");
-  link.href=url;
-  link.download=`SASTA-${a.application_no||"Membership"}.pdf`;
+  const history = [
+    ["reason_changing_gurusamy", 588, 2],
+    ["yatra_years", 464, 1],
+    ["periya_pathai_yatras", 365, 1],
+    ["pamba_yatras", 265, 1],
+    ["makara_jyothi_darshans", 166, 1]
+  ];
+  for (const [key, y, maxLines] of history) {
+    drawWrapped(page2, regular, application[key], 48, y, 8, 490, maxLines, 10);
+  }
+
+  return new Blob([await pdf.save()], { type: "application/pdf" });
+}
+
+export async function makeMembershipPdf(application) {
+  const blob = await createMembershipPdfBlob(application);
+  downloadBlob(blob, `SASTA-${application.application_no || "Membership"}.pdf`);
+  return blob;
+}
+
+async function addOfficialHeader(doc, pageWidth) {
+  const leftMargin = 9;
+  try {
+    const [logo, header] = await Promise.all([imageDataUrl(LOGO_URL), imageDataUrl(LETTERHEAD_URL)]);
+    doc.addImage(logo, "JPEG", leftMargin, 8, 23, 23);
+    doc.addImage(header, "PNG", 34, 5, pageWidth - 39, (pageWidth - 39) / (677 / 137));
+  } catch {
+    doc.setTextColor(...NAVY);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12);
+    doc.text("PERTUBUHAN SABARIMALA AYYAPPAN SEVAI THONDARGAL AMAIPPU MALAYSIA (SASTA)", pageWidth / 2, 15, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    doc.text("24.3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul, Kuala Lumpur, Malaysia", pageWidth / 2, 21, { align: "center" });
+    doc.text("Tel: +60 16 332 7064 | malaysiasasta@gmail.com", pageWidth / 2, 26, { align: "center" });
+  }
+}
+
+function addReceiptBody(doc, record, type) {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const title = type === "donation" ? "OFFICIAL DONATION RECEIPT" : "OFFICIAL MEMBERSHIP PAYMENT RECEIPT";
+  const payerName = record.member_name || record.donor_name || "-";
+  const payerContact = record.payer_contact || record.contact_no || "-";
+  const payerEmail = record.payer_email || record.donor_email || "-";
+  const paymentFor = type === "donation"
+    ? (record.purpose || "General donation")
+    : `Monthly membership payment - ${record.payment_month || "Membership"}`;
+  const date = record.approved_at || record.created_at || new Date().toISOString();
+
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.7);
+  doc.roundedRect(8, 8, pageWidth - 16, pageHeight - 16, 2.5, 2.5);
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12.5);
+  doc.text(title, pageWidth / 2, 46, { align: "center" });
+  doc.setDrawColor(...GOLD);
+  doc.line(13, 50, pageWidth - 13, 50);
+
+  doc.setFontSize(8);
+  doc.setFont("helvetica", "bold");
+  doc.text("RECEIPT NO.", 15, 59);
+  doc.text("DATE ISSUED", pageWidth - 67, 59);
+  doc.setFont("helvetica", "normal");
+  doc.text(clean(record.receipt_no) || "Pending", 15, 65);
+  doc.text(new Date(date).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" }), pageWidth - 67, 65);
+
+  doc.setFontSize(8.2);
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.text("Received from:", 15, 77);
+  doc.setFont("helvetica", "normal");
+  doc.text(doc.splitTextToSize(clean(payerName) || "-", pageWidth - 72).slice(0, 1), 57, 77);
+
+  doc.setFont("helvetica", "bold");
+  doc.text("Contact:", 15, 87);
+  doc.setFont("helvetica", "normal");
+  doc.text(clean(payerContact) || "-", 43, 87);
+  doc.setFont("helvetica", "bold");
+  doc.text("Email:", 111, 87);
+  doc.setFont("helvetica", "normal");
+  doc.text(doc.splitTextToSize(clean(payerEmail) || "-", pageWidth - 126).slice(0, 1), 133, 87);
+
+  doc.setFont("helvetica", "bold");
+  doc.text(type === "donation" ? "Donation purpose:" : "Payment for:", 15, 97);
+  doc.setFont("helvetica", "normal");
+  const purposeLines = doc.splitTextToSize(clean(paymentFor) || "-", pageWidth - 72).slice(0, 2);
+  doc.text(purposeLines, 57, 97);
+
+  doc.setFont("helvetica", "bold");
+  doc.text("Method:", 15, 109);
+  doc.setFont("helvetica", "normal");
+  doc.text(clean(record.payment_method) || "-", 43, 109);
+  doc.setFont("helvetica", "bold");
+  doc.text("Reference:", 111, 109);
+  doc.setFont("helvetica", "normal");
+  doc.text(doc.splitTextToSize(clean(record.reference_no) || "Not applicable", pageWidth - 127).slice(0, 1), 143, 109);
+
+  doc.setFillColor(242, 246, 252);
+  doc.roundedRect(13, 115, pageWidth - 26, 15, 2, 2, "F");
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text("TOTAL RECEIVED", 18, 124);
+  doc.setFontSize(13);
+  doc.text(`RM ${Number(record.amount || 0).toFixed(2)}`, pageWidth - 18, 124, { align: "right" });
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.5);
+  doc.setTextColor(85, 95, 110);
+  doc.text("Official SASTA receipt for the payment recorded and approved in the SASTA system.", 15, pageHeight - 12);
+  doc.setDrawColor(120, 130, 145);
+  doc.line(pageWidth - 62, pageHeight - 19, pageWidth - 15, pageHeight - 19);
+  doc.text("Authorised by SASTA", pageWidth - 39, pageHeight - 13, { align: "center" });
+}
+
+export async function createOfficialReceiptBlob(record, type = "membership") {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a5" });
+  await addOfficialHeader(doc, doc.internal.pageSize.getWidth());
+  addReceiptBody(doc, record, type);
+  return doc.output("blob");
+}
+
+export async function downloadReceipt(record, type = "membership") {
+  if (!record.receipt_no) throw new Error("The official receipt is available after admin approval.");
+  const blob = await createOfficialReceiptBlob(record, type);
+  downloadBlob(blob, `${record.receipt_no}.pdf`);
+  return blob;
+}
+
+export async function createGuruSwamyPdfBlob(profile) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  await addOfficialHeader(doc, pageWidth);
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(15);
+  doc.text("GURU SWAMY PROFILE", pageWidth / 2, 48, { align: "center" });
+  doc.setDrawColor(...GOLD);
+  doc.line(15, 53, pageWidth - 15, 53);
+  const rows = [
+    ["Full name", profile.guru_name],
+    ["Spiritual title", profile.honorific_title],
+    ["Guru Swamy who conferred the title", profile.title_conferred_by],
+    ["Guru Swamy contact number", profile.guru_contact_no],
+    ["Date conferred", profile.title_conferred_date],
+    ["Location", profile.title_conferred_location],
+    ["Spiritual lineage", profile.spiritual_lineage],
+    ["Years - Perum Pathai", profile.years_perum_pathai],
+    ["Years - Sirum Pathai", profile.years_sirum_pathai],
+    ["Sabarimala pilgrimages", profile.total_sabarimala_yatras],
+    ["Devotees guided", profile.devotees_guided],
+    ["Biography / Spiritual service", profile.biography]
+  ];
+  let y = 64;
+  for (const [label, value] of rows) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(...NAVY);
+    doc.text(`${label}:`, 17, y);
+    doc.setFont("helvetica", "normal");
+    const lines = doc.splitTextToSize(clean(value) || "-", 118);
+    doc.text(lines, 75, y);
+    y += Math.max(8, lines.length * 5 + 2);
+    if (y > 265) {
+      doc.addPage();
+      await addOfficialHeader(doc, pageWidth);
+      doc.setTextColor(...NAVY);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(13);
+      doc.text("GURU SWAMY PROFILE - CONTINUED", pageWidth / 2, 48, { align: "center" });
+      doc.setDrawColor(...GOLD);
+      doc.line(15, 53, pageWidth - 15, 53);
+      y = 64;
+    }
+  }
+  return doc.output("blob");
+}
+
+export async function createFinancialReportBlob(records, summary = {}) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  await addOfficialHeader(doc, pageWidth);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(...NAVY);
+  doc.setFontSize(12);
+  doc.text("SASTA FINANCIAL TRANSACTION REPORT", 14, 49);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(`Generated: ${new Date().toLocaleString("en-MY")}`, 14, 55);
+  doc.text(`Records: ${records.length}    Approved total: RM ${Number(summary.approvedTotal || 0).toFixed(2)}    Pending total: RM ${Number(summary.pendingTotal || 0).toFixed(2)}`, 14, 61);
+
+  const cols = [14, 37, 85, 123, 173, 209, 245, 272];
+  const headers = ["Type", "Date", "Payer", "Payment for", "Method", "Receipt no.", "Status", "Amount (RM)"];
+  let y = 70;
+  doc.setFillColor(...NAVY);
+  doc.rect(12, y - 5, pageWidth - 24, 8, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  headers.forEach((header, i) => doc.text(header, cols[i], y));
+  y += 7;
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(35, 45, 60);
+  for (const item of records) {
+    if (y > 190) {
+      doc.addPage("a4", "landscape");
+      await addOfficialHeader(doc, pageWidth);
+      doc.setFillColor(...NAVY);
+      doc.rect(12, 65, pageWidth - 24, 8, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      headers.forEach((header, i) => doc.text(header, cols[i], 70));
+      doc.setFont("helvetica", "normal");
+      doc.setTextColor(35, 45, 60);
+      y = 77;
+    }
+    const vals = [
+      item.type === "donation" ? "Donation" : "Membership",
+      new Date(item.created_at).toLocaleDateString("en-MY"),
+      item.member_name || item.donor_name || "",
+      item.payment_month || item.purpose || "",
+      item.payment_method || "",
+      item.receipt_no || "-",
+      item.status || "",
+      Number(item.amount || 0).toFixed(2)
+    ];
+    vals.forEach((value, i) => {
+      const max = i === 2 || i === 3 ? 30 : 16;
+      const text = clean(value).length > max ? `${clean(value).slice(0, max - 1)}…` : clean(value);
+      doc.text(text, cols[i], y);
+    });
+    doc.setDrawColor(225, 230, 238);
+    doc.line(12, y + 2, pageWidth - 12, y + 2);
+    y += 7;
+  }
+  return doc.output("blob");
+}
+
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
