@@ -258,3 +258,16 @@ button,.primary,.ghost,.inline{touch-action:manipulation}
  .form-section-title h2{font-size:15px}
  .top nav a,.top nav .linkbtn{min-width:62px;font-size:9px}
 }
+
+/* v3.0 member finance and super-admin screens */
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.actions button{white-space:normal}
+.panel form .primary{margin-top:14px}
+.tablewrap table{width:100%;border-collapse:collapse}
+.tablewrap th,.tablewrap td{vertical-align:top}
+@media(max-width:700px){
+ .actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .actions button{width:100%;min-width:0}
+ .rowitem{align-items:stretch}
+ .rowitem>div:first-child{min-width:0;overflow-wrap:anywhere}
+}
