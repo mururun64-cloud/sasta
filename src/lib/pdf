@@ -1,9 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { jsPDF } from "jspdf";
 
-const TEMPLATE_URL = "/sasta-membership-template.pdf";
 const LOGO_URL = "/sasta-logo.jpeg";
-const LETTERHEAD_URL = "/sasta-letterhead.png";
 const NAVY = [12, 43, 86];
 const GOLD = [190, 139, 37];
 
@@ -25,94 +23,106 @@ function clean(value) {
   return String(value ?? "").trim();
 }
 
-function wrapPdfText(value, font, size, maxWidth, maxLines = 2) {
-  const words = clean(value).replace(/\s+/g, " ").split(" ").filter(Boolean);
-  if (!words.length) return [];
-  const lines = [];
-  let line = "";
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth) {
-      line = candidate;
-    } else {
-      if (line) lines.push(line);
-      line = word;
-    }
-    if (lines.length >= maxLines) break;
-  }
-  if (line && lines.length < maxLines) lines.push(line);
-  const allText = words.join(" ");
-  if (lines.join(" ").length < allText.length && lines.length) {
-    let last = lines.length - 1;
-    let shortened = lines[last];
-    while (shortened.length && font.widthOfTextAtSize(`${shortened}...`, size) > maxWidth) shortened = shortened.slice(0, -1);
-    lines[last] = `${shortened}...`;
-  }
-  return lines;
-}
-
-function drawWrapped(page, font, value, x, y, size = 7.2, maxWidth = 292, maxLines = 2, lineGap = size + 1) {
-  const lines = wrapPdfText(value, font, size, maxWidth, maxLines);
-  lines.forEach((line, index) => page.drawText(line, {
-    x, y: y - index * lineGap, size, font,
-    color: rgb(0.08, 0.16, 0.29)
-  }));
-}
 
 export async function createMembershipPdfBlob(application) {
-  const [templateBytes, logoBytes, letterheadBytes] = await Promise.all([
-    readBytes(TEMPLATE_URL), readBytes(LOGO_URL), readBytes(LETTERHEAD_URL)
-  ]);
-  const pdf = await PDFDocument.load(templateBytes);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const logo = await pdf.embedJpg(logoBytes);
-  const letterhead = await pdf.embedPng(letterheadBytes);
-  const [page1, page2] = pdf.getPages();
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const navy = [11, 43, 85];
+  const gold = [190, 151, 61];
+  const pale = [244, 247, 251];
+  const logoData = await imageDataUrl(LOGO_URL);
+  let y = 12;
 
-  // Use the supplied current SASTA letterhead and the system's official emblem on both pages.
-  page1.drawRectangle({ x: 0, y: 738, width: 595.28, height: 104, color: rgb(1, 1, 1) });
-  page1.drawImage(logo, { x: 38, y: 756, width: 70, height: 70 });
-  page1.drawImage(letterhead, { x: 114, y: 745, width: 470, height: 95 });
-  page2.drawRectangle({ x: 0, y: 730, width: 595.28, height: 112, color: rgb(1, 1, 1) });
-  page2.drawImage(logo, { x: 38, y: 756, width: 70, height: 70 });
-  page2.drawImage(letterhead, { x: 114, y: 745, width: 470, height: 95 });
-
-  const x = 284;
-  const positions = {
-    full_name: [x, 684], ic_passport: [x, 649], place_of_birth: [x, 617],
-    residential_address: [x, 584], mobile_no: [x, 540], email: [x, 507],
-    profession: [x, 474], office_address: [x, 441], office_phone: [x, 397],
-    position: [x, 364], origin_gurusamy: [x, 331], current_gurusamy: [x, 298],
-    society_name: [x, 265]
+  const header = () => {
+    doc.setFillColor(...navy); doc.rect(0, 0, pageWidth, 39, "F");
+    doc.addImage(logoData, "JPEG", margin, 5, 28, 28);
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(10.2);
+    doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", 47, 11);
+    doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", 47, 16.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.1);
+    doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul, Kuala Lumpur, Malaysia", 47, 23);
+    doc.text("Tel: +6016 332 7064  |  malaysiasasta@gmail.com", 47, 28);
+    doc.setDrawColor(...gold); doc.setLineWidth(0.8); doc.line(margin, 39, pageWidth - margin, 39);
+    y = 48;
   };
-  for (const [key, [px, py]] of Object.entries(positions)) {
-    const isAddress = key === "residential_address" || key === "office_address";
-    drawWrapped(page1, regular, application[key], px, py, 7.1, 292, isAddress ? 2 : 1, 9);
-  }
+  const footer = (pageNo) => {
+    doc.setDrawColor(220, 228, 238); doc.setLineWidth(0.25); doc.line(margin, pageHeight - 12, pageWidth - margin, pageHeight - 12);
+    doc.setTextColor(105, 119, 138); doc.setFont("helvetica", "normal"); doc.setFontSize(7);
+    doc.text("SASTA • Official Membership Record", margin, pageHeight - 7);
+    doc.text(`Page ${pageNo}`, pageWidth - margin, pageHeight - 7, { align: "right" });
+  };
+  const newPage = () => { footer(doc.internal.getNumberOfPages()); doc.addPage(); header(); };
+  const section = (title, subtitle = "") => {
+    if (y > pageHeight - 34) newPage();
+    doc.setFillColor(...navy); doc.roundedRect(margin, y, pageWidth - margin * 2, 8, 1.5, 1.5, "F");
+    doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(9);
+    doc.text(title, margin + 3, y + 5.4);
+    y += 11;
+    if (subtitle) { doc.setTextColor(100, 119, 135); doc.setFont("helvetica", "normal"); doc.setFontSize(7.1); doc.text(subtitle, margin, y); y += 5; }
+  };
+  const field = (label, value, width, opts = {}) => {
+    const gap = 4;
+    const labelWidth = width - 7;
+    const valueText = String(value ?? "").trim() || "—";
+    doc.setFont("helvetica", "normal"); doc.setFontSize(opts.valueSize || 8.2);
+    const lines = doc.splitTextToSize(valueText, labelWidth);
+    const height = Math.max(opts.minHeight || 14, 7 + lines.length * 4.1);
+    if (y + height > pageHeight - 18) newPage();
+    doc.setFillColor(...pale); doc.setDrawColor(222, 230, 239); doc.setLineWidth(0.25);
+    doc.roundedRect(opts.x ?? margin, y, width, height, 1.4, 1.4, "FD");
+    doc.setTextColor(75, 93, 116); doc.setFont("helvetica", "bold"); doc.setFontSize(6.8);
+    doc.text(label, (opts.x ?? margin) + 3, y + 4.2);
+    doc.setTextColor(20, 39, 62); doc.setFont("helvetica", "normal"); doc.setFontSize(opts.valueSize || 8.2);
+    doc.text(lines, (opts.x ?? margin) + 3, y + 9);
+    return height;
+  };
+  const gap = 4;
+  const col = (pageWidth - margin * 2 - gap) / 2;
+  const row = (left, right) => {
+    const h1 = field(left[0], application[left[1]], col, { x: margin });
+    const h2 = field(right[0], application[right[1]], col, { x: margin + col + gap });
+    y += Math.max(h1, h2) + 3;
+  };
+  header();
+  doc.setTextColor(...navy); doc.setFont("helvetica", "bold"); doc.setFontSize(16);
+  doc.text("MEMBERSHIP APPLICATION", pageWidth / 2, y, { align: "center" });
+  y += 5; doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(105, 119, 138);
+  doc.text("BORANG KEAHLIAN • Digital membership record", pageWidth / 2, y, { align: "center" }); y += 8;
+  doc.setFillColor(250, 246, 232); doc.setDrawColor(...gold);
+  doc.roundedRect(margin, y, pageWidth - margin * 2, 8, 1.2, 1.2, "FD");
+  doc.setTextColor(105, 78, 25); doc.setFont("helvetica", "bold"); doc.setFontSize(7.5);
+  doc.text("ANNUAL MEMBERSHIP FEE: RM10.00 PER YEAR  •  Membership must be renewed every year.", pageWidth / 2, y + 5.2, { align: "center" });
+  y += 13;
 
-  drawWrapped(page1, regular, application.signature_name, 62, 203, 7.2, 330, 1);
-  drawWrapped(page1, regular, application.signature_date, 390, 203, 7.2, 125, 1);
-  drawWrapped(page1, bold, application.membership_no, 105, 151, 7.0, 105, 1);
-  if (application.reviewed_at) {
-    drawWrapped(page1, regular, new Date(application.reviewed_at).toLocaleDateString("en-MY"), 405, 151, 7.0, 90, 1);
-  }
-  if (application.reviewed_by_name) {
-    drawWrapped(page1, regular, application.reviewed_by_name, 105, 135, 6.5, 150, 1);
-  }
+  section("01  MEMBER PARTICULARS", "Maklumat ahli • Personal and contact information");
+  row(["Full Name / Nama Penuh", "full_name"], ["IC / Passport No.", "ic_passport"]);
+  row(["Place of Birth / Tempat Lahir", "place_of_birth"], ["Mobile No. / No. Telefon", "mobile_no"]);
+  row(["Email Address / Alamat E-mel", "email"], ["Profession / Pekerjaan", "profession"]);
+  y += 1; y += field("Residential Address / Alamat Kediaman", application.residential_address, pageWidth - margin * 2, { minHeight: 17, maxLines: 4 }) + 3;
+  y += field("Office Address / Alamat Pejabat", application.office_address, pageWidth - margin * 2, { minHeight: 17, maxLines: 3 }) + 3;
+  row(["Office Phone / No. Telefon Pejabat", "office_phone"], ["Position / Jawatan", "position"]);
+  row(["Origin Gurusamy / Guru Swami Asal", "origin_gurusamy"], ["Current Gurusamy / Guru Swami Semasa", "current_gurusamy"]);
+  y += field("Name of Society / Nama Pertubuhan", application.society_name, pageWidth - margin * 2, { minHeight: 14, maxLines: 2 }) + 5;
 
-  const history = [
-    ["reason_changing_gurusamy", 588, 2],
-    ["yatra_years", 464, 1],
-    ["periya_pathai_yatras", 365, 1],
-    ["pamba_yatras", 265, 1],
-    ["makara_jyothi_darshans", 166, 1]
-  ];
-  for (const [key, y, maxLines] of history) {
-    drawWrapped(page2, regular, application[key], 48, y, 8, 490, maxLines, 10);
-  }
+  section("02  SABARIMALA PILGRIMAGE HISTORY", "Sejarah Yatra Sabarimala • Pilgrimage experience");
+  y += field("Reason for Changing Gurusamy / Sebab Pertukaran Gurusamy", application.reason_changing_gurusamy, pageWidth - margin * 2, { minHeight: 17, maxLines: 4 }) + 3;
+  row(["Years of Sabarimala Yatra / Bilangan Tahun Menjalani Yatra Sabarimala", "yatra_years"], ["Periya Pathai Yatras (Erumeli to Sannidhanam) / Bilangan Yatra Laluan Periya Pathai", "periya_pathai_yatras"]);
+  row(["Pamba to Sannidhanam Yatras / Bilangan Yatra dari Pamba ke Sannidhanam", "pamba_yatras"], ["Makara Jyothi Darshans Witnessed / Bilangan Kali Menyaksikan Makara Jyothi", "makara_jyothi_darshans"]);
 
-  return new Blob([await pdf.save()], { type: "application/pdf" });
+  section("03  DECLARATION & SIGNATURE", "Pengakuan • Applicant confirmation");
+  doc.setTextColor(55, 70, 90); doc.setFont("helvetica", "normal"); doc.setFontSize(8);
+  const declaration = "I declare that the information provided in this application is true and correct, and agree to follow the rules and guidelines of the association.";
+  const declLines = doc.splitTextToSize(declaration, pageWidth - margin * 2 - 6);
+  doc.text(declLines, margin + 2, y + 2); y += declLines.length * 4 + 5;
+  row(["Applicant Signature (typed full name)", "signature_name"], ["Date / Tarikh", "signature_date"]);
+  y += 3;
+  section("OFFICIAL USE ONLY", "For SASTA administration");
+  row(["Membership No.", "membership_no"], ["Application No.", "application_no"]);
+  row(["Application Status", "status"], ["Approved / Reviewed Date", "reviewed_at"]);
+  footer(doc.internal.getNumberOfPages());
+  return doc.output("blob");
 }
 
 export async function makeMembershipPdf(application) {
@@ -124,19 +134,19 @@ export async function makeMembershipPdf(application) {
 async function addOfficialHeader(doc, pageWidth) {
   const leftMargin = 9;
   try {
-    const [logo, header] = await Promise.all([imageDataUrl(LOGO_URL), imageDataUrl(LETTERHEAD_URL)]);
-    doc.addImage(logo, "JPEG", leftMargin, 8, 23, 23);
-    doc.addImage(header, "PNG", 34, 5, pageWidth - 39, (pageWidth - 39) / (677 / 137));
-  } catch {
-    doc.setTextColor(...NAVY);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(12);
-    doc.text("PERTUBUHAN SABARIMALA AYYAPPAN SEVAI THONDARGAL AMAIPPU MALAYSIA (SASTA)", pageWidth / 2, 15, { align: "center" });
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7);
-    doc.text("24.3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul, Kuala Lumpur, Malaysia", pageWidth / 2, 21, { align: "center" });
-    doc.text("Tel: +60 16 332 7064 | malaysiasasta@gmail.com", pageWidth / 2, 26, { align: "center" });
-  }
+    const logo = await imageDataUrl(LOGO_URL);
+    doc.addImage(logo, "JPEG", leftMargin, 5, 23, 23);
+  } catch { /* Text identity remains available if the emblem cannot load. */ }
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.2);
+  doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", pageWidth / 2 + 7, 9, { align: "center" });
+  doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", pageWidth / 2 + 7, 14, { align: "center" });
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.8);
+  doc.text("24-3A, JALAN 15/48A, SENTUL RAYA BOULEVARD, 51000 SENTUL, KUALA LUMPUR, MALAYSIA", pageWidth / 2 + 7, 20, { align: "center" });
+  doc.text("TEL: +6016 332 7064  |  EMAIL: malaysiasasta@gmail.com", pageWidth / 2 + 7, 25, { align: "center" });
+  doc.setDrawColor(...GOLD); doc.setLineWidth(0.5); doc.line(leftMargin, 30, pageWidth - leftMargin, 30);
 }
 
 function addReceiptBody(doc, record, type) {
@@ -157,57 +167,57 @@ function addReceiptBody(doc, record, type) {
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(12.5);
-  doc.text(title, pageWidth / 2, 46, { align: "center" });
+  doc.text(title, pageWidth / 2, 42, { align: "center" });
   doc.setDrawColor(...GOLD);
-  doc.line(13, 50, pageWidth - 13, 50);
+  doc.line(13, 46, pageWidth - 13, 46);
 
   doc.setFontSize(8);
   doc.setFont("helvetica", "bold");
-  doc.text("RECEIPT NO.", 15, 59);
-  doc.text("DATE ISSUED", pageWidth - 67, 59);
+  doc.text("RECEIPT NO.", 15, 55);
+  doc.text("DATE ISSUED", pageWidth - 67, 55);
   doc.setFont("helvetica", "normal");
-  doc.text(clean(record.receipt_no) || "Pending", 15, 65);
-  doc.text(new Date(date).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" }), pageWidth - 67, 65);
+  doc.text(clean(record.receipt_no) || "Pending", 15, 61);
+  doc.text(new Date(date).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" }), pageWidth - 67, 61);
 
   doc.setFontSize(8.2);
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
-  doc.text("Received from:", 15, 77);
+  doc.text("Received from:", 15, 76);
   doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(payerName) || "-", pageWidth - 72).slice(0, 1), 57, 77);
+  doc.text(doc.splitTextToSize(clean(payerName) || "-", pageWidth - 72).slice(0, 1), 57, 76);
 
   doc.setFont("helvetica", "bold");
-  doc.text("Contact:", 15, 87);
+  doc.text("Contact:", 15, 86);
   doc.setFont("helvetica", "normal");
-  doc.text(clean(payerContact) || "-", 43, 87);
+  doc.text(clean(payerContact) || "-", 43, 86);
   doc.setFont("helvetica", "bold");
-  doc.text("Email:", 111, 87);
+  doc.text("Email:", 111, 86);
   doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(payerEmail) || "-", pageWidth - 126).slice(0, 1), 133, 87);
+  doc.text(doc.splitTextToSize(clean(payerEmail) || "-", pageWidth - 126).slice(0, 1), 133, 86);
 
   doc.setFont("helvetica", "bold");
-  doc.text(type === "donation" ? "Donation purpose:" : "Payment for:", 15, 97);
+  doc.text(type === "donation" ? "Donation purpose:" : "Payment for:", 15, 96);
   doc.setFont("helvetica", "normal");
   const purposeLines = doc.splitTextToSize(clean(paymentFor) || "-", pageWidth - 72).slice(0, 2);
-  doc.text(purposeLines, 57, 97);
+  doc.text(purposeLines, 57, 96);
 
   doc.setFont("helvetica", "bold");
-  doc.text("Method:", 15, 109);
+  doc.text("Method:", 15, 106);
   doc.setFont("helvetica", "normal");
-  doc.text(clean(record.payment_method) || "-", 43, 109);
+  doc.text(clean(record.payment_method) || "-", 43, 106);
   doc.setFont("helvetica", "bold");
-  doc.text("Reference:", 111, 109);
+  doc.text("Reference:", 111, 106);
   doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(record.reference_no) || "Not applicable", pageWidth - 127).slice(0, 1), 143, 109);
+  doc.text(doc.splitTextToSize(clean(record.reference_no) || "Not applicable", pageWidth - 127).slice(0, 1), 143, 106);
 
   doc.setFillColor(242, 246, 252);
-  doc.roundedRect(13, 115, pageWidth - 26, 15, 2, 2, "F");
+  doc.roundedRect(13, 112, pageWidth - 26, 15, 2, 2, "F");
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  doc.text("TOTAL RECEIVED", 18, 124);
+  doc.text("TOTAL RECEIVED", 18, 121);
   doc.setFontSize(13);
-  doc.text(`RM ${Number(record.amount || 0).toFixed(2)}`, pageWidth - 18, 124, { align: "right" });
+  doc.text(`RM ${Number(record.amount || 0).toFixed(2)}`, pageWidth - 18, 121, { align: "right" });
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.5);
