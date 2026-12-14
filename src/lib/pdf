@@ -41,9 +41,10 @@ export async function createMembershipPdfBlob(application) {
     doc.setTextColor(255, 255, 255); doc.setFont("helvetica", "bold"); doc.setFontSize(10.2);
     doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", 47, 11);
     doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", 47, 16.5);
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7.1);
-    doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul, Kuala Lumpur, Malaysia", 47, 23);
-    doc.text("Tel: +6016 332 7064  |  malaysiasasta@gmail.com", 47, 28);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(6.8);
+    doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard,", 47, 23);
+    doc.text("51000 Sentul, Kuala Lumpur, Malaysia", 47, 27.5);
+    doc.text("Tel: +6016 332 7064  |  Email: malaysiasasta@gmail.com", 47, 32);
     doc.setDrawColor(...gold); doc.setLineWidth(0.8); doc.line(margin, 39, pageWidth - margin, 39);
     y = 48;
   };
@@ -164,87 +165,117 @@ async function addOfficialHeader(doc, pageWidth) {
 }
 
 async function addReceiptHeader(doc, pageWidth) {
-  const left = 14;
+  const left = 12;
   const logo = await imageDataUrl(LOGO_URL);
-  doc.addImage(logo, "JPEG", left, 11, 25, 25);
+  // Clean masthead: emblem in its own column, all identity text aligned in a separate column.
+  doc.addImage(logo, "JPEG", left, 9, 25, 25);
+  const textX = 43;
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.0);
-  doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", 45, 17);
-  doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", 45, 22);
+  doc.setFontSize(8.6);
+  doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", textX, 15);
+  doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", textX, 20);
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.7);
-  doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul,", 45, 28);
-  doc.text("Kuala Lumpur, Malaysia", 45, 32);
-  doc.text("Tel: +6016 332 7064  |  Email: malaysiasasta@gmail.com", 45, 36.5);
+  doc.setFontSize(6.4);
+  doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard,", textX, 26);
+  doc.text("51000 Sentul, Kuala Lumpur, Malaysia", textX, 30.2);
+  doc.text("Tel: +6016 332 7064  |  Email: malaysiasasta@gmail.com", textX, 34.5);
   doc.setDrawColor(...GOLD);
   doc.setLineWidth(0.65);
-  doc.line(left, 41, pageWidth - left, 41);
+  doc.line(left, 39, pageWidth - left, 39);
+}
+
+function receiptText(doc, value, x, y, maxWidth, fontSize = 7.2, maxLines = 2) {
+  const text = clean(value) || "—";
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(fontSize);
+  const lines = doc.splitTextToSize(text, maxWidth);
+  doc.text(lines.slice(0, maxLines), x, y);
 }
 
 function addReceiptBody(doc, record, type) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
-  const left = 14;
-  const right = pageWidth - 14;
+  const left = 12;
+  const right = pageWidth - 12;
+  const innerWidth = right - left;
   const title = type === "donation" ? "OFFICIAL DONATION RECEIPT" : "OFFICIAL MEMBERSHIP PAYMENT RECEIPT";
   const payerName = clean(record.member_name || record.donor_name || record.payer_name) || "—";
   const payerContact = clean(record.payer_contact || record.contact_no || record.mobile_no) || "—";
   const payerEmail = clean(record.payer_email || record.donor_email || record.email) || "—";
-  const paymentFor = type === "donation" ? (clean(record.purpose) || "General donation") : `Membership payment${record.payment_month ? ` - ${record.payment_month}` : ""}`;
+  const paymentFor = type === "donation"
+    ? (clean(record.purpose) || "General donation")
+    : `Membership payment${record.payment_month ? ` - ${record.payment_month}` : ""}`;
   const issued = record.approved_at || record.created_at || new Date().toISOString();
   const dateText = new Date(issued).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" });
   const money = `RM ${Number(record.amount || 0).toFixed(2)}`;
 
-  // Draw the frame first so its top edge never crosses the masthead text.
+  // Gold frame and subtle top/bottom rules create a consistent official document identity.
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.8);
-  doc.roundedRect(7, 7, pageWidth - 14, pageHeight - 14, 2.6, 2.6);
+  doc.setLineWidth(0.75);
+  doc.roundedRect(6, 6, pageWidth - 12, pageHeight - 12, 2.8, 2.8);
+
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(12.2);
-  doc.text(title, pageWidth / 2, 50, { align: "center" });
+  doc.setFontSize(type === "donation" ? 12.4 : 11.3);
+  doc.text(title, pageWidth / 2, 47, { align: "center" });
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.8);
-  doc.line(left, 54, right, 54);
+  doc.setLineWidth(0.75);
+  doc.line(left, 51, right, 51);
 
-  const metaY = 62;
-  doc.setFontSize(7.2);
+  // Receipt identity and issue date
+  const metaY = 59;
   doc.setTextColor(91, 105, 123);
-  doc.text("RECEIPT NUMBER", left + 1, metaY);
-  doc.text("DATE ISSUED", right - 48, metaY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(8.4);
+  doc.setFontSize(6.6);
+  doc.text("RECEIPT NUMBER", left + 1, metaY);
+  doc.text("DATE ISSUED", right - 45, metaY);
   doc.setTextColor(...NAVY);
-  doc.text(clean(record.receipt_no) || "Pending", left + 1, metaY + 5);
-  doc.text(dateText, right - 48, metaY + 5);
+  doc.setFontSize(8.1);
+  doc.text(clean(record.receipt_no) || "Pending approval", left + 1, metaY + 5);
+  doc.text(dateText, right - 45, metaY + 5);
 
-  const labelX = left + 1, valueX = left + 34, rightLabelX = 111, rightValueX = 133;
-  const rows = [
-    { y: 80, label: "Received from", value: payerName, rightLabel: "Contact", rightValue: payerContact },
-    { y: 90, label: "Email address", value: payerEmail, rightLabel: "Method", rightValue: clean(record.payment_method) || "—" },
-    { y: 100, label: type === "donation" ? "Donation purpose" : "Payment for", value: paymentFor, rightLabel: "Reference", rightValue: clean(record.reference_no) || "Not applicable" }
+  // Structured details: labels share a baseline; values wrap inside their own columns.
+  const label1 = left + 1;
+  const value1 = left + 31;
+  const label2 = 111;
+  const value2 = 132;
+  const detailRows = [
+    { y: 77, a: "Received from", av: payerName, b: "Contact", bv: payerContact },
+    { y: 88, a: "Email address", av: payerEmail, b: "Payment method", bv: clean(record.payment_method) || "—" },
+    { y: 99, a: type === "donation" ? "Donation purpose" : "Payment for", av: paymentFor, b: "Reference", bv: clean(record.reference_no) || "Not applicable" }
   ];
-  for (const row of rows) {
-    doc.setFont("helvetica", "bold"); doc.setFontSize(7.6); doc.setTextColor(58, 76, 99);
-    doc.text(`${row.label}:`, labelX, row.y);
-    doc.text(`${row.rightLabel}:`, rightLabelX, row.y);
-    doc.setFont("helvetica", "normal"); doc.setTextColor(24, 43, 68); doc.setFontSize(7.6);
-    doc.text(doc.splitTextToSize(row.value, 70).slice(0, 2), valueX, row.y);
-    doc.text(doc.splitTextToSize(row.rightValue, right - rightValueX - 1).slice(0, 2), rightValueX, row.y);
+  for (const row of detailRows) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.0);
+    doc.setTextColor(58, 76, 99);
+    doc.text(`${row.a}:`, label1, row.y);
+    doc.text(`${row.b}:`, label2, row.y);
+    doc.setTextColor(24, 43, 68);
+    receiptText(doc, row.av, value1, row.y, 73, 7.0, 2);
+    receiptText(doc, row.bv, value2, row.y, right - value2 - 1, 7.0, 2);
   }
 
-  doc.setFillColor(242, 246, 252); doc.setDrawColor(226, 232, 241);
-  doc.roundedRect(left, 108, pageWidth - 28, 19, 2.2, 2.2, "FD");
-  doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
+  // Clearly emphasized total received block.
+  doc.setFillColor(243, 247, 252);
+  doc.setDrawColor(225, 232, 241);
+  doc.roundedRect(left, 108, innerWidth, 19, 2.2, 2.2, "FD");
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.2);
   doc.text("TOTAL RECEIVED", left + 5, 119.5);
-  doc.setFontSize(15); doc.text(money, right - 5, 120, { align: "right" });
+  doc.setFontSize(15);
+  doc.text(money, right - 5, 120, { align: "right" });
 
-  doc.setDrawColor(158, 169, 184); doc.setLineWidth(0.45);
-  doc.line(right - 51, 135, right - 5, 135);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(6.2); doc.setTextColor(91, 105, 123);
-  doc.text("Official receipt issued by SASTA upon approval.", left + 1, 138);
-  doc.text("Authorised by SASTA", right - 28, 140, { align: "center" });
+  // Official note and authorisation
+  doc.setDrawColor(160, 171, 185);
+  doc.setLineWidth(0.45);
+  doc.line(right - 51, 136, right - 5, 136);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.0);
+  doc.setTextColor(91, 105, 123);
+  doc.text("This is an official SASTA receipt for the payment recorded and approved in the SASTA system.", left + 1, 139);
+  doc.text("Authorised by SASTA", right - 28, 141, { align: "center" });
 }
 
 export async function createOfficialReceiptBlob(record, type = "membership") {
