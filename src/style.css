@@ -287,3 +287,61 @@ button,.primary,.ghost,.inline{touch-action:manipulation}
 @media(max-width:900px){.finance-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.finance-cards{grid-template-columns:1fr 1fr}.finance-cards strong{font-size:1.1rem}.application-status{align-items:flex-start}.application-status .actions{margin-left:0;width:100%}.application-status .actions button{flex:1}}
 @media print{.top,footer,.tabs,.finance-export,button{display:none!important}.wrap{max-width:none;padding:0}.panel{box-shadow:none;border:0}.tablewrap{overflow:visible}.tablewrap table{font-size:8pt}}
+
+/* SASTA modern administration and mobile refinement */
+:root{--sasta-bg:#f3f6fa;--sasta-navy:#102d52;--sasta-blue:#1c527f;--sasta-gold:#c8a45b;--sasta-border:#dce4ed;--sasta-ink:#182b42;--sasta-muted:#65758b}
+body{background:radial-gradient(circle at 90% 0%,#eaf1f8 0,transparent 28rem),var(--sasta-bg);font-family:Inter,"Segoe UI",Arial,sans-serif}
+.top{background:linear-gradient(110deg,#08264b,#123d68);border-bottom:1px solid #d0b16b}
+.brand-logo{box-shadow:0 2px 12px #0002}
+.panel,.form-section,.application-heading{border:1px solid var(--sasta-border);border-radius:16px;background:#fff;box-shadow:0 8px 24px #0b2b5509}
+.application-page{max-width:1040px;margin:0 auto}
+.application-heading{padding:28px 30px;margin-bottom:20px;background:linear-gradient(135deg,#fff,#f4f8fc)}
+.application-heading h1{color:var(--sasta-navy);letter-spacing:-.6px}
+.application-meta{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.application-meta span{background:#edf3f9;border:1px solid #dce6f0;color:#294562;padding:7px 11px;border-radius:999px;font-size:11px}
+.form-section{padding:24px;margin:16px 0}
+.form-section-title{display:flex;align-items:center;gap:13px;margin-bottom:22px}
+.form-section-title h2{margin:0;color:var(--sasta-navy);font-size:19px}
+.form-section-title p{margin:3px 0 0;color:var(--sasta-muted);font-size:12px}
+.section-number{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:#102f55;color:#f3d58b;font-weight:800;flex:0 0 auto}
+.field{min-width:0}
+.field input,.field textarea,.field select{width:100%;max-width:100%;box-sizing:border-box;background:#fbfcfe;color:#1b304a;border:1px solid #d5dfeb;border-radius:10px;transition:border-color .15s,box-shadow .15s}
+.field input:focus,.field textarea:focus,.field select:focus{border-color:#4778a7;box-shadow:0 0 0 3px #4778a71a;outline:0}
+.formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.declaration-section{background:linear-gradient(140deg,#fff,#f8fafc)}
+.declaration-copy{line-height:1.7;color:#4d5f75;font-size:13px}
+.submit-row{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:20px;padding-top:18px;border-top:1px solid #e6ecf2}
+.submit-row p{margin:0;color:var(--sasta-muted);font-size:12px}
+.submit-application{min-width:230px}
+.account-row{align-items:flex-start}
+.account-summary{min-width:0;flex:1}
+.account-summary>p{overflow-wrap:anywhere}
+.account-tags{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.status-pill{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;font-size:10px;font-weight:750;text-transform:capitalize;background:#fff4d9;color:#765713;border:1px solid #f0dfb3}
+.status-approved{background:#e9f7ef;color:#17633a;border-color:#c9ead6}
+.status-rejected{background:#fff0ef;color:#a1322b;border-color:#f3d0cd}
+.status-pending{background:#fff5df;color:#825d12;border-color:#f0dfb3}
+.role-pill{background:#edf3f9;color:#36536f;border-color:#d8e3ee}
+.account-actions,.payment-review-row .actions{justify-content:flex-end;flex-wrap:wrap;max-width:430px}
+.payment-review-row{align-items:flex-start}
+.payment-review-row>div:first-child{min-width:0;flex:1}
+.payment-review-row .actions button{white-space:nowrap}
+.empty-state{text-align:center;padding:30px}
+.tabs{position:sticky;top:82px;z-index:15;background:#f3f6faeF;padding:9px 0;backdrop-filter:blur(10px)}
+.tabs button{border:1px solid #d8e2ec;background:#fff;color:#294562}
+.tabs button.selected{background:#102f55;border-color:#102f55;color:#fff}
+.actions button{border-radius:9px}
+.danger{background:#fff7f6}
+@media(max-width:700px){
+ .application-heading{padding:21px 18px}.application-heading h1{font-size:25px}
+ .form-section{padding:18px 15px}.form-section-title{align-items:flex-start}
+ .formgrid{grid-template-columns:minmax(0,1fr);gap:14px}
+ .submit-row{align-items:stretch;flex-direction:column}.submit-application{width:100%;min-width:0}
+ .account-row,.payment-review-row{flex-direction:column;align-items:stretch}
+ .account-actions,.payment-review-row .actions{width:100%;max-width:none;justify-content:flex-start}
+ .account-actions button,.payment-review-row .actions button{flex:1 1 auto}
+ .tabs{top:68px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+ .tabs button{flex:0 0 auto}
+ .application-meta{gap:6px}
+ .wrap{padding-left:14px;padding-right:14px;padding-bottom:82px}
+}
