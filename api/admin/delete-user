@@ -1,0 +1,20 @@
+import { json, requireSuperAdmin } from "../_supabase.js";
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return json(res, 405, { error: "Method not allowed." });
+  try {
+    const auth = await requireSuperAdmin(req);
+    if (auth.error) return json(res, auth.status, { error: auth.error });
+    const userId = req.body?.userId;
+    if (!userId || userId === auth.user.id) return json(res, 400, { error: "A different user ID is required." });
+    const { data: target, error: lookupError } = await auth.db.from("profiles").select("id,role").eq("id", userId).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!target) return json(res, 404, { error: "Account not found." });
+    if (target.role === "super_admin") return json(res, 403, { error: "A Super Admin account cannot be deleted through this screen." });
+    const { error } = await auth.db.auth.admin.deleteUser(userId);
+    if (error) throw error;
+    return json(res, 200, { success: true, message: "Account permanently deleted." });
+  } catch (error) {
+    return json(res, 500, { error: error.message || "Unable to delete account." });
+  }
+}
