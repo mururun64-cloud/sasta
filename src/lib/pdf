@@ -63,19 +63,33 @@ export async function createMembershipPdfBlob(application) {
     if (subtitle) { doc.setTextColor(100, 119, 135); doc.setFont("helvetica", "normal"); doc.setFontSize(7.1); doc.text(subtitle, margin, y); y += 5; }
   };
   const field = (label, value, width, opts = {}) => {
-    const gap = 4;
-    const labelWidth = width - 7;
+    const x = opts.x ?? margin;
+    const innerWidth = width - 6;
+    const labelSize = opts.labelSize || 6.4;
+    const valueSize = opts.valueSize || 8.0;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(labelSize);
+    const labelLines = doc.splitTextToSize(String(label || ""), innerWidth);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(valueSize);
     const valueText = String(value ?? "").trim() || "—";
-    doc.setFont("helvetica", "normal"); doc.setFontSize(opts.valueSize || 8.2);
-    const lines = doc.splitTextToSize(valueText, labelWidth);
-    const height = Math.max(opts.minHeight || 14, 7 + lines.length * 4.1);
+    const valueLines = doc.splitTextToSize(valueText, innerWidth);
+    const labelHeight = Math.max(3.2, labelLines.length * 3.0);
+    const valueHeight = Math.max(3.8, valueLines.length * 3.8);
+    const height = Math.max(opts.minHeight || 14, 4 + labelHeight + 1.4 + valueHeight + 2.2);
     if (y + height > pageHeight - 18) newPage();
-    doc.setFillColor(...pale); doc.setDrawColor(222, 230, 239); doc.setLineWidth(0.25);
-    doc.roundedRect(opts.x ?? margin, y, width, height, 1.4, 1.4, "FD");
-    doc.setTextColor(75, 93, 116); doc.setFont("helvetica", "bold"); doc.setFontSize(6.8);
-    doc.text(label, (opts.x ?? margin) + 3, y + 4.2);
-    doc.setTextColor(20, 39, 62); doc.setFont("helvetica", "normal"); doc.setFontSize(opts.valueSize || 8.2);
-    doc.text(lines, (opts.x ?? margin) + 3, y + 9);
+    doc.setFillColor(...pale);
+    doc.setDrawColor(222, 230, 239);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, y, width, height, 1.4, 1.4, "FD");
+    doc.setTextColor(75, 93, 116);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(labelSize);
+    doc.text(labelLines, x + 3, y + 4.0);
+    doc.setTextColor(20, 39, 62);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(valueSize);
+    doc.text(valueLines, x + 3, y + 4.0 + labelHeight + 1.4);
     return height;
   };
   const gap = 4;
@@ -149,88 +163,93 @@ async function addOfficialHeader(doc, pageWidth) {
   doc.setDrawColor(...GOLD); doc.setLineWidth(0.5); doc.line(leftMargin, 30, pageWidth - leftMargin, 30);
 }
 
+async function addReceiptHeader(doc, pageWidth) {
+  const left = 14;
+  const logo = await imageDataUrl(LOGO_URL);
+  doc.addImage(logo, "JPEG", left, 11, 25, 25);
+  doc.setTextColor(...NAVY);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.0);
+  doc.text("PERTUBUHAN SABARIMALAI AYYAPPAN SEVAI", 45, 17);
+  doc.text("THONDARGAL AMAIPPU MALAYSIA (SASTA)", 45, 22);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(6.7);
+  doc.text("24-3A, Jalan 15/48A, Sentul Raya Boulevard, 51000 Sentul,", 45, 28);
+  doc.text("Kuala Lumpur, Malaysia", 45, 32);
+  doc.text("Tel: +6016 332 7064  |  Email: malaysiasasta@gmail.com", 45, 36.5);
+  doc.setDrawColor(...GOLD);
+  doc.setLineWidth(0.65);
+  doc.line(left, 41, pageWidth - left, 41);
+}
+
 function addReceiptBody(doc, record, type) {
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
+  const left = 14;
+  const right = pageWidth - 14;
   const title = type === "donation" ? "OFFICIAL DONATION RECEIPT" : "OFFICIAL MEMBERSHIP PAYMENT RECEIPT";
-  const payerName = record.member_name || record.donor_name || "-";
-  const payerContact = record.payer_contact || record.contact_no || "-";
-  const payerEmail = record.payer_email || record.donor_email || "-";
-  const paymentFor = type === "donation"
-    ? (record.purpose || "General donation")
-    : `Monthly membership payment - ${record.payment_month || "Membership"}`;
-  const date = record.approved_at || record.created_at || new Date().toISOString();
+  const payerName = clean(record.member_name || record.donor_name || record.payer_name) || "—";
+  const payerContact = clean(record.payer_contact || record.contact_no || record.mobile_no) || "—";
+  const payerEmail = clean(record.payer_email || record.donor_email || record.email) || "—";
+  const paymentFor = type === "donation" ? (clean(record.purpose) || "General donation") : `Membership payment${record.payment_month ? ` - ${record.payment_month}` : ""}`;
+  const issued = record.approved_at || record.created_at || new Date().toISOString();
+  const dateText = new Date(issued).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" });
+  const money = `RM ${Number(record.amount || 0).toFixed(2)}`;
 
+  // Draw the frame first so its top edge never crosses the masthead text.
   doc.setDrawColor(...GOLD);
-  doc.setLineWidth(0.7);
-  doc.roundedRect(8, 8, pageWidth - 16, pageHeight - 16, 2.5, 2.5);
+  doc.setLineWidth(0.8);
+  doc.roundedRect(7, 7, pageWidth - 14, pageHeight - 14, 2.6, 2.6);
   doc.setTextColor(...NAVY);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(12.5);
-  doc.text(title, pageWidth / 2, 42, { align: "center" });
+  doc.setFontSize(12.2);
+  doc.text(title, pageWidth / 2, 50, { align: "center" });
   doc.setDrawColor(...GOLD);
-  doc.line(13, 46, pageWidth - 13, 46);
+  doc.setLineWidth(0.8);
+  doc.line(left, 54, right, 54);
 
-  doc.setFontSize(8);
+  const metaY = 62;
+  doc.setFontSize(7.2);
+  doc.setTextColor(91, 105, 123);
+  doc.text("RECEIPT NUMBER", left + 1, metaY);
+  doc.text("DATE ISSUED", right - 48, metaY);
   doc.setFont("helvetica", "bold");
-  doc.text("RECEIPT NO.", 15, 55);
-  doc.text("DATE ISSUED", pageWidth - 67, 55);
-  doc.setFont("helvetica", "normal");
-  doc.text(clean(record.receipt_no) || "Pending", 15, 61);
-  doc.text(new Date(date).toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" }), pageWidth - 67, 61);
-
-  doc.setFontSize(8.2);
+  doc.setFontSize(8.4);
   doc.setTextColor(...NAVY);
-  doc.setFont("helvetica", "bold");
-  doc.text("Received from:", 15, 76);
-  doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(payerName) || "-", pageWidth - 72).slice(0, 1), 57, 76);
+  doc.text(clean(record.receipt_no) || "Pending", left + 1, metaY + 5);
+  doc.text(dateText, right - 48, metaY + 5);
 
-  doc.setFont("helvetica", "bold");
-  doc.text("Contact:", 15, 86);
-  doc.setFont("helvetica", "normal");
-  doc.text(clean(payerContact) || "-", 43, 86);
-  doc.setFont("helvetica", "bold");
-  doc.text("Email:", 111, 86);
-  doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(payerEmail) || "-", pageWidth - 126).slice(0, 1), 133, 86);
+  const labelX = left + 1, valueX = left + 34, rightLabelX = 111, rightValueX = 133;
+  const rows = [
+    { y: 80, label: "Received from", value: payerName, rightLabel: "Contact", rightValue: payerContact },
+    { y: 90, label: "Email address", value: payerEmail, rightLabel: "Method", rightValue: clean(record.payment_method) || "—" },
+    { y: 100, label: type === "donation" ? "Donation purpose" : "Payment for", value: paymentFor, rightLabel: "Reference", rightValue: clean(record.reference_no) || "Not applicable" }
+  ];
+  for (const row of rows) {
+    doc.setFont("helvetica", "bold"); doc.setFontSize(7.6); doc.setTextColor(58, 76, 99);
+    doc.text(`${row.label}:`, labelX, row.y);
+    doc.text(`${row.rightLabel}:`, rightLabelX, row.y);
+    doc.setFont("helvetica", "normal"); doc.setTextColor(24, 43, 68); doc.setFontSize(7.6);
+    doc.text(doc.splitTextToSize(row.value, 70).slice(0, 2), valueX, row.y);
+    doc.text(doc.splitTextToSize(row.rightValue, right - rightValueX - 1).slice(0, 2), rightValueX, row.y);
+  }
 
-  doc.setFont("helvetica", "bold");
-  doc.text(type === "donation" ? "Donation purpose:" : "Payment for:", 15, 96);
-  doc.setFont("helvetica", "normal");
-  const purposeLines = doc.splitTextToSize(clean(paymentFor) || "-", pageWidth - 72).slice(0, 2);
-  doc.text(purposeLines, 57, 96);
+  doc.setFillColor(242, 246, 252); doc.setDrawColor(226, 232, 241);
+  doc.roundedRect(left, 108, pageWidth - 28, 19, 2.2, 2.2, "FD");
+  doc.setTextColor(...NAVY); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5);
+  doc.text("TOTAL RECEIVED", left + 5, 119.5);
+  doc.setFontSize(15); doc.text(money, right - 5, 120, { align: "right" });
 
-  doc.setFont("helvetica", "bold");
-  doc.text("Method:", 15, 106);
-  doc.setFont("helvetica", "normal");
-  doc.text(clean(record.payment_method) || "-", 43, 106);
-  doc.setFont("helvetica", "bold");
-  doc.text("Reference:", 111, 106);
-  doc.setFont("helvetica", "normal");
-  doc.text(doc.splitTextToSize(clean(record.reference_no) || "Not applicable", pageWidth - 127).slice(0, 1), 143, 106);
-
-  doc.setFillColor(242, 246, 252);
-  doc.roundedRect(13, 112, pageWidth - 26, 15, 2, 2, "F");
-  doc.setTextColor(...NAVY);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.text("TOTAL RECEIVED", 18, 121);
-  doc.setFontSize(13);
-  doc.text(`RM ${Number(record.amount || 0).toFixed(2)}`, pageWidth - 18, 121, { align: "right" });
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.5);
-  doc.setTextColor(85, 95, 110);
-  doc.text("Official SASTA receipt for the payment recorded and approved in the SASTA system.", 15, pageHeight - 12);
-  doc.setDrawColor(120, 130, 145);
-  doc.line(pageWidth - 62, pageHeight - 19, pageWidth - 15, pageHeight - 19);
-  doc.text("Authorised by SASTA", pageWidth - 39, pageHeight - 13, { align: "center" });
+  doc.setDrawColor(158, 169, 184); doc.setLineWidth(0.45);
+  doc.line(right - 51, 135, right - 5, 135);
+  doc.setFont("helvetica", "normal"); doc.setFontSize(6.2); doc.setTextColor(91, 105, 123);
+  doc.text("Official receipt issued by SASTA upon approval.", left + 1, 138);
+  doc.text("Authorised by SASTA", right - 28, 140, { align: "center" });
 }
 
 export async function createOfficialReceiptBlob(record, type = "membership") {
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a5" });
-  await addOfficialHeader(doc, doc.internal.pageSize.getWidth());
+  await addReceiptHeader(doc, doc.internal.pageSize.getWidth());
   addReceiptBody(doc, record, type);
   return doc.output("blob");
 }
