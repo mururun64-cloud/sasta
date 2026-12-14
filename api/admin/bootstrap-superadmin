@@ -1,0 +1,27 @@
+import { adminDb, json } from "../_supabase.js";
+
+export default async function handler(req, res) {
+  if (req.method !== "POST") return json(res, 405, { error: "Method not allowed." });
+  const secret = process.env.SASTA_BOOTSTRAP_SECRET;
+  if (!secret || req.headers["x-sasta-bootstrap-secret"] !== secret) return json(res, 403, { error: "Invalid bootstrap authorization." });
+  const email = process.env.SASTA_SUPERADMIN_EMAIL;
+  const password = process.env.SASTA_SUPERADMIN_PASSWORD;
+  const fullName = process.env.SASTA_SUPERADMIN_NAME || "SASTA Super Administrator";
+  if (!email || !password || password.length < 12) return json(res, 500, { error: "Set SASTA_SUPERADMIN_EMAIL and a SASTA_SUPERADMIN_PASSWORD of at least 12 characters." });
+  try {
+    const db = adminDb();
+    const { data: existing, error: lookupError } = await db.from("profiles").select("id").eq("role", "super_admin").limit(1);
+    if (lookupError) throw lookupError;
+    if (existing?.length) return json(res, 409, { error: "A Super Admin already exists. Bootstrap is one-time only." });
+    const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } });
+    if (error) throw error;
+    const { error: profileError } = await db.from("profiles").upsert({ id: data.user.id, email, full_name: fullName, role: "super_admin", approval_status: "approved" });
+    if (profileError) {
+      await db.auth.admin.deleteUser(data.user.id);
+      throw profileError;
+    }
+    return json(res, 201, { success: true, email, message: "Initial SASTA Super Admin created. Remove the bootstrap secret and password from deployment settings after use." });
+  } catch (error) {
+    return json(res, 500, { error: error.message || "Unable to create the Super Admin." });
+  }
+}
